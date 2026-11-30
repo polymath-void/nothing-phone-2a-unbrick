@@ -34,8 +34,8 @@ if ! fastboot devices | grep -q "[0-9a-zA-Z]"; then
     exit 1
 fi
 
-echo "[1/4] Flashing Core Boot Partitions (Slots A & B)..."
-for part in boot init_boot vendor_boot dtbo vbmeta; do
+echo "[1/4] Flashing Core Boot & AVB Partitions (Slots A & B)..."
+for part in boot init_boot vendor_boot dtbo vbmeta vbmeta_system vbmeta_vendor; do
     if [ -f "$FW_DIR/${part}.img" ]; then
         echo "  -> Flashing ${part}..."
         $FB flash "${part}_a" "$FW_DIR/${part}.img"
@@ -49,25 +49,41 @@ echo "[2/4] Flashing Coprocessor & Modem Firmware (Slots A & B)..."
 FIRMWARE_PARTS=(
     "apusys" "audio_dsp" "ccu" "connsys_bt" "connsys_gnss" "connsys_wifi"
     "dpm" "gpueb" "gz" "lk" "logo" "mcf_ota" "mcupm" "md1img" "mvpu_algo"
-    "pi_img" "preloader_raw" "scp" "spmfw" "sspm" "tee" "vcp"
+    "pi_img" "scp" "spmfw" "sspm" "tee" "vcp"
 )
 
 for part in "${FIRMWARE_PARTS[@]}"; do
     if [ -f "$FW_DIR/${part}.img" ]; then
         echo "  -> Flashing ${part}..."
-        $FB flash "${part}_a" "$FW_DIR/${part}.img" 2>/dev/null || $FB flash "$part" "$FW_DIR/${part}.img"
+        $FB flash "${part}_a" "$FW_DIR/${part}.img" 2>/dev/null || \
+        $FB flash "$part" "$FW_DIR/${part}.img" 2>/dev/null || \
+        echo "  [i] Notice: ${part} not exposed in fastboot partition table (safe to skip)."
         $FB flash "${part}_b" "$FW_DIR/${part}.img" 2>/dev/null || true
     fi
 done
 
 echo "[3/4] Rebooting to Fastboot Userspace (fastbootd) for Logical Partitions..."
 $FB reboot fastboot || true
-sleep 3
+echo "Waiting for device to enter fastbootd (is-userspace: yes)..."
+sleep 5
+IN_FASTBOOTD=0
+for i in {1..40}; do
+    if $FB getvar is-userspace 2>&1 | grep -q "is-userspace: yes"; then
+        echo "Device successfully detected in fastbootd!"
+        IN_FASTBOOTD=1
+        break
+    fi
+    sleep 2
+done
+
+if [ "$IN_FASTBOOTD" -eq 0 ]; then
+    echo "[-] ERROR: Device failed to enter fastbootd mode."
+    exit 1
+fi
 
 LOGICAL_PARTS=(
     "system" "system_ext" "product" "vendor" "odm"
     "system_dlkm" "vendor_dlkm" "odm_dlkm"
-    "vbmeta_system" "vbmeta_vendor"
 )
 
 echo "[4/4] Flashing Logical OS Partitions..."
