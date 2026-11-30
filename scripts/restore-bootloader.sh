@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Re-exec with bash if invoked with sh/dash
+if [ -z "${BASH_VERSION:-}" ]; then
+    exec bash "$0" "$@"
+fi
+
 # ==============================================================================
 # Nothing Phone (2a) (Pacman / A142 / MT6886) - Standalone Bootloader Restore
 # ==============================================================================

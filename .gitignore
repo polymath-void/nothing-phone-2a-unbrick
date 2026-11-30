@@ -1,6 +1,8 @@
 # Custom ROM files and extracted zips (optional, not part of unbrick core)
 rom/
 *.zip
+*.7z*
+firmware/nos50
 
 # Root patched images (optional user modifications)
 kernelsu_next_patched.img
