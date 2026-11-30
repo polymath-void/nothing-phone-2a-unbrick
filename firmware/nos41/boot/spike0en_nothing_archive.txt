@@ -1,0 +1,15 @@
+===================================================================
+                     NOTHING ARCHIVE FIRMWARE
+===================================================================
+ Model:        Pacman
+ Build:        Pacman_B4.1-260928-1157
+ Source:       https://github.com/spike0en/nothing_archive
+ Webpage:      https://nothingarchive.tech
+===================================================================
+ Notice:
+ Firmware images are property of Nothing Technology Limited (OEM).
+ OTA payload extraction, incremental update patching, partition
+ image generation, and archiving provided by Nothing Archive.
+ If redistributing or repacking these partition images, please
+ retain this notice to credit the project.
+===================================================================

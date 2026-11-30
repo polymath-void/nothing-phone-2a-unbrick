@@ -1,0 +1,15 @@
+# Custom ROM files and extracted zips (optional, not part of unbrick core)
+rom/
+*.zip
+
+# Root patched images (optional user modifications)
+kernelsu_next_patched.img
+magisk_init_boot_a.img
+
+# Runtime handshake state & logs
+.antumbra_state
+*.log
+
+# System & OS files
+.DS_Store
+Thumbs.db
