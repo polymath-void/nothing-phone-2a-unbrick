@@ -59,8 +59,8 @@ $FB --disable-verity --disable-verification flash vbmeta_a "$ROM_DIR/vbmeta.img"
 $FB --disable-verity --disable-verification flash vbmeta_b "$ROM_DIR/vbmeta.img"
 
 echo "[6/6] Activating slot A and rebooting to Lunaris Recovery..."
-fastboot --set-active=a
-fastboot reboot recovery
+$FB --set-active=a
+$FB reboot recovery
 
 echo "===================================================================="
 echo " [SUCCESS] Lunaris core kernel and recovery successfully flashed!"
