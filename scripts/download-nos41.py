@@ -5,6 +5,7 @@ Downloads boot, firmware, and logical multi-part 7z archives using concurrent ch
 """
 
 import os
+import subprocess
 import sys
 import time
 import urllib.request
@@ -60,49 +61,62 @@ class ProgressTracker:
 
 def download_chunk(url, fd, start_byte, end_byte, chunk_idx, tracker):
     max_retries = 5
+    expected_len = end_byte - start_byte + 1
     for attempt in range(max_retries):
+        written = 0
         try:
             req = urllib.request.Request(url, headers={
                 "Range": f"bytes={start_byte}-{end_byte}",
                 "User-Agent": "curl/7.88.1"
             })
             with urllib.request.urlopen(req, timeout=45) as resp:
-                if resp.status not in (200, 206):
-                    raise RuntimeError(f"Unexpected status code {resp.status}")
-                
+                if resp.status != 206:
+                    raise RuntimeError(f"Expected HTTP 206 Partial Content, got {resp.status}")
+
                 curr_pos = start_byte
                 buffer_size = 512 * 1024
-                while True:
-                    data = resp.read(buffer_size)
+                while written < expected_len:
+                    to_read = min(buffer_size, expected_len - written)
+                    data = resp.read(to_read)
                     if not data:
                         break
                     os.pwrite(fd, data, curr_pos)
                     curr_pos += len(data)
+                    written += len(data)
                     tracker.update(len(data))
+
+            if written != expected_len:
+                raise RuntimeError(f"Short read: got {written}/{expected_len} bytes")
             return True
         except Exception as e:
+            if written:
+                tracker.update(-written)
             if attempt < max_retries - 1:
                 time.sleep(1)
             else:
                 print(f"\n[-] Chunk {chunk_idx} failed: {e}")
                 return False
 
-def download_file(filename):
+def download_file(filename, force=False):
     url = f"{BASE_URL}/{filename}"
     out_path = os.path.join(TARGET_DIR, filename)
+    part_path = f"{out_path}.part"
     print(f"\n[*] Resolving {filename}...")
     final_url, total_size = resolve_url_and_size(url)
-    
-    if os.path.exists(out_path) and os.path.getsize(out_path) == total_size:
-        print(f"[+] {filename} already fully downloaded ({total_size:,} bytes). Skipping.")
+
+    if not force and os.path.exists(out_path) and os.path.getsize(out_path) == total_size:
+        print(f"[+] {filename} already present ({total_size:,} bytes). Skipping.")
         return True
 
     print(f"[+] Total size: {total_size / (1024**2):.1f} MB ({total_size:,} bytes)")
-    
-    fd = os.open(out_path, os.O_RDWR | os.O_CREAT)
+
+    if os.path.exists(part_path):
+        os.remove(part_path)
+
+    fd = os.open(part_path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o644)
     os.ftruncate(fd, total_size)
     tracker = ProgressTracker(filename, total_size)
-    
+
     threads = min(NUM_THREADS, max(1, total_size // (5 * 1024 * 1024)))
     chunk_size = total_size // threads
     chunks = []
@@ -110,7 +124,7 @@ def download_file(filename):
         start = i * chunk_size
         end = total_size - 1 if i == threads - 1 else (i + 1) * chunk_size - 1
         chunks.append((i, start, end))
-        
+
     start_time = time.time()
     try:
         with ThreadPoolExecutor(max_workers=threads) as executor:
@@ -121,14 +135,36 @@ def download_file(filename):
             results = [f.result() for f in as_completed(futures)]
     finally:
         os.close(fd)
-        
+
     print()
-    if all(results):
+    if all(results) and os.path.getsize(part_path) == total_size:
+        os.replace(part_path, out_path)
         print(f"[SUCCESS] {filename} downloaded in {int(time.time() - start_time)}s.")
         return True
     else:
+        if os.path.exists(part_path):
+            os.remove(part_path)
         print(f"[-] FAILED {filename}.")
         return False
+
+def verify_7z_archives():
+    """Verify integrity of downloaded 7z archives (including split .001/.002 volumes)."""
+    archives = [
+        "Pacman_B4.1-260928-1157-image-boot.7z",
+        "Pacman_B4.1-260928-1157-image-firmware.7z",
+        "Pacman_B4.1-260928-1157-image-logical.7z.001",
+    ]
+    failed = []
+    for archive in archives:
+        path = os.path.join(TARGET_DIR, archive)
+        print(f"[*] Verifying {archive} via 7z t...")
+        proc = subprocess.run(["7z", "t", path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if proc.returncode != 0:
+            print(f"[-] Integrity check FAILED for {archive}")
+            failed.append(archive)
+        else:
+            print(f"[+] {archive} integrity OK.")
+    return failed
 
 def main():
     os.makedirs(TARGET_DIR, exist_ok=True)
@@ -136,15 +172,29 @@ def main():
     print(" Nothing OS 4.1 Stock Firmware Downloader (Nothing Phone 2a)")
     print(f" Target Directory: {TARGET_DIR}")
     print("====================================================================")
-    
+
     for filename in FILES_TO_DOWNLOAD:
-        success = download_file(filename)
-        if not success:
+        if not download_file(filename):
             print(f"[-] Aborting due to download failure on {filename}")
             sys.exit(1)
-            
+
+    failed = verify_7z_archives()
+    if failed:
+        print("[!] Re-downloading failed archive group(s)...")
+        for archive in failed:
+            if archive.endswith(".001"):
+                targets = [f for f in FILES_TO_DOWNLOAD if ".7z." in f]
+            else:
+                targets = [archive]
+            for f in targets:
+                if not download_file(f, force=True):
+                    sys.exit(1)
+        if verify_7z_archives():
+            print("[-] Archive verification still failing after retry.")
+            sys.exit(1)
+
     print("\n====================================================================")
-    print(" [ALL DOWNLOADS COMPLETE]")
+    print(" [ALL DOWNLOADS COMPLETE & VERIFIED]")
     print(" Next step: Extract 7z archives and verify SHA-256 partition images.")
     print("====================================================================")
 
