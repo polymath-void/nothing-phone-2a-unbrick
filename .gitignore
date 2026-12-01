@@ -3,6 +3,7 @@ rom/
 *.zip
 *.7z*
 firmware/nos50
+firmware/nos41_stock_full
 
 # Root patched images (optional user modifications)
 kernelsu_next_patched.img

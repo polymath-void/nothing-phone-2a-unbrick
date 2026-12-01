@@ -1,60 +1,72 @@
 ---
 name: pacman-unbrick-bootloader
-description: Standard operating procedure and low-level recovery protocol for unbricking and restoring the Nothing Phone (2a) (Pacman / A142 / MT6886 Dimensity 7200 Pro). Use when encountering black screen brick, DM-verity red state, Little Kernel boot loops, or when flashing custom ROMs.
+description: Unbrick, restore bootloaders, and flash firmware/custom ROMs on Android MediaTek Dimensity devices, specifically Nothing Phone (2a) (Pacman / A142 / MT6886). Use when flashing Android partitions via fastboot or fastbootd, unlocking or restoring Little Kernel bootloaders, unbricking BROM/Preloader (0e8d:2000/0e8d:0003), or sideloading custom/stock ROMs.
 ---
 
 # Nothing Phone (2a) Unbrick & Bootloader Restoration Skill
 
-This skill provides an emergency runbook and tooling workflow for restoring hard-bricked, soft-bricked, or bootlooping Nothing Phone (2a) (`Pacman` / model `A142` / MT6886 Dimensity 7200 Pro) devices.
+This skill provides the emergency runbook and tooling workflow for restoring hard-bricked, soft-bricked, or bootlooping Nothing Phone (2a) (`Pacman` / model `A142` / `MT6886` Dimensity 7200 Pro) devices from `/media/polymath/workspace/projects/nothing-phone-2a-unbrick`.
 
-## 1. Quick Emergency Unbrick
+## 1. Quick Emergency Unbrick (Preloader / BROM)
 
-When the device has a completely black screen, won't turn on, or only connects as MediaTek Preloader (`0e8d:2000`) or BROM (`0e8d:0003`):
+When the device has a black screen, bootloops, or connects as MediaTek Preloader (`0e8d:2000`) or BROM (`0e8d:0003`):
 
 1. **Pre-flight driver preparation**:
    ```bash
-   sudo rmmod option usb_wwan cdc_acm 2>/dev/null || true
+   ./scripts/unload-drivers.sh
    ```
+   *(Unloads `option`, `usb_wwan`, `cdc_acm` to prevent `EBUSY` `-16` during DA handshake.)*
 2. **Execute automated unbrick & bootloader restoration**:
    ```bash
-   /home/polymath/restore_nos41_bootloader.sh
+   ./scripts/restore-bootloader.sh
    ```
-   This will synchronize all 22 coprocessor firmware images (`lk`, `tee`, `dpm`, `vcp`, `spmfw`, `mcupm`, `gz`, `md1img`, etc.) and verified Nothing OS 4.1 boot partitions (`boot`, `vendor_boot`, `init_boot`, `dtbo`, `vbmeta`) to both Slot A and Slot B, inject `bootonce-bootloader` into `misc`, and reboot the phone into **Fastboot Mode**.
+   Synchronizes all 22 Nothing OS 4.1 coprocessor firmware images (`lk`, `tee`, `dpm`, `vcp`, `spmfw`, `mcupm`, `gz`, `md1img`, etc.) and verified boot/AVB partitions to both Slot A and Slot B via `tools/penumbra/bin/antumbra`, injects `bootonce-bootloader` into `misc`, and reboots into **Fastboot Mode**.
 
-## 2. Native Fastboot Custom ROM Flashing
-
-When the phone is in Fastboot Mode (`0e8d:201c`):
+## 2. Native Fastboot Custom ROM Flashing (`0e8d:201c`)
 
 > [!IMPORTANT]
 > **Always include `--disable-super-optimization`**. Fastboot v37+ hangs on MediaTek Little Kernel without this flag because `fetch:super` is unsupported.
 
 ```bash
-FB="fastboot --disable-super-optimization"
-
-# 1. Flash custom recovery and kernel to both slots
-$FB flash dtbo_a /media/polymath/workspace/lunaris_extracted/dtbo.img
-$FB flash dtbo_b /media/polymath/workspace/lunaris_extracted/dtbo.img
-$FB flash init_boot_a /media/polymath/workspace/lunaris_extracted/init_boot.img
-$FB flash init_boot_b /media/polymath/workspace/lunaris_extracted/init_boot.img
-$FB flash boot_a /media/polymath/workspace/lunaris_extracted/boot.img
-$FB flash boot_b /media/polymath/workspace/lunaris_extracted/boot.img
-$FB flash vendor_boot_a /media/polymath/workspace/lunaris_extracted/vendor_boot.img
-$FB flash vendor_boot_b /media/polymath/workspace/lunaris_extracted/vendor_boot.img
-$FB --disable-verity --disable-verification flash vbmeta_a /media/polymath/workspace/lunaris_extracted/vbmeta.img
-$FB --disable-verity --disable-verification flash vbmeta_b /media/polymath/workspace/lunaris_extracted/vbmeta.img
-
-# 2. Activate Slot A and boot into Recovery
-fastboot --set-active=a
-fastboot reboot recovery
+./scripts/flash-lunaris-fastboot.sh
 ```
 
-## 3. Custom ROM Sideloading
+Under the hood:
+```bash
+FB="fastboot --disable-super-optimization"
 
-Once the device boots into Custom Recovery:
+for slot in a b; do
+  $FB flash "dtbo_${slot}" rom/lunaris_extracted/dtbo.img
+  $FB flash "init_boot_${slot}" rom/lunaris_extracted/init_boot.img
+  $FB flash "boot_${slot}" rom/lunaris_extracted/boot.img
+  $FB flash "vendor_boot_${slot}" rom/lunaris_extracted/vendor_boot.img
+  $FB --disable-verity --disable-verification flash "vbmeta_${slot}" rom/lunaris_extracted/vbmeta.img
+done
+
+$FB --set-active=a
+$FB reboot recovery
+```
+
+## 3. Full Stock Nothing OS 5.0 (`fastboot` + `fastbootd`)
+
+```bash
+./scripts/flash-nos50-fastboot.sh
+```
+Flashes core boot/AVB and coprocessors in LK bootloader, transitions via `fastboot reboot fastboot` (`is-userspace: yes`) for logical partitions (`system`, `system_ext`, `product`, `vendor`, `odm`, `*_dlkm`), sets Slot A active, and formats userdata.
+
+## 4. Custom Recovery Sideloading
+
+Once booted into Custom Recovery:
 1. On phone: select **Factory Reset / Format Data** -> Confirm.
 2. On phone: select **Apply update** -> **Apply from ADB**.
 3. On host terminal:
    ```bash
-   adb sideload <ROM_ZIP_PATH>
+   ./scripts/sideload-rom.sh
    ```
 4. Once completed, select **Reboot system now**.
+
+## 5. Troubleshooting
+
+- **Logo flash then instant power-off**: `dpm.img` / `lk.img` mismatch -> flash matched Nothing OS `dpm`, `vcp`, and `lk` across both slots.
+- **Fastboot hangs in `D+`**: Missing `--disable-super-optimization`.
+- **No power / no USB**: Battery under ~3.3V UVLO -> leave on wall charger for 15–20 minutes uninterrupted.

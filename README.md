@@ -85,6 +85,10 @@ nothing-phone-2a-unbrick/
 │   └── misc_dump.bin              # Fastboot trigger flag
 └── scripts/                       # Automated execution scripts
     ├── restore-bootloader.sh      # 1-click BROM unbrick & LK bootloader recovery
+    ├── flash-lunaris-fastboot.sh  # Lunaris AOSP fastboot flasher (--disable-super-optimization)
+    ├── flash-nos50-fastboot.sh    # Nothing OS 5.0 fastboot + fastbootd flasher
+    ├── sideload-rom.sh            # Recovery ADB sideload helper
+    ├── download-nos41.py          # Parallel downloader for Nothing OS 4.1 stock archives
     ├── unload-drivers.sh          # Linux kernel module cleaner
     ├── backup-partitions.sh       # UFS partition backup utility
     └── verify-backup.sh           # SHA-256 partition integrity verifier
@@ -131,14 +135,21 @@ nothing-phone-2a-unbrick/
 
 If you wish to flash a custom ROM (such as Lunaris AOSP) after restoring Fastboot Mode:
 1. Extract the kernel and recovery images from your custom ROM zip.
-2. Flash using `--disable-super-optimization`:
+2. Flash using `--disable-super-optimization` (or run `./scripts/flash-lunaris-fastboot.sh`):
    ```bash
-   fastboot --disable-super-optimization flash dtbo dtbo.img
-   fastboot --disable-super-optimization flash init_boot init_boot.img
-   fastboot --disable-super-optimization flash boot boot.img
-   fastboot --disable-super-optimization flash vendor_boot vendor_boot.img
-   fastboot --disable-super-optimization --disable-verity --disable-verification flash vbmeta vbmeta.img
-   fastboot reboot recovery
+   FB="fastboot --disable-super-optimization"
+   $FB flash dtbo_a dtbo.img
+   $FB flash dtbo_b dtbo.img
+   $FB flash init_boot_a init_boot.img
+   $FB flash init_boot_b init_boot.img
+   $FB flash boot_a boot.img
+   $FB flash boot_b boot.img
+   $FB flash vendor_boot_a vendor_boot.img
+   $FB flash vendor_boot_b vendor_boot.img
+   $FB --disable-verity --disable-verification flash vbmeta_a vbmeta.img
+   $FB --disable-verity --disable-verification flash vbmeta_b vbmeta.img
+   $FB --set-active=a
+   $FB reboot recovery
    ```
 3. In Custom Recovery, select **Factory reset / Format data**, then select **Apply update** -> **Apply from ADB**, and run:
    ```bash
